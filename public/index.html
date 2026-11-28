@@ -793,10 +793,12 @@
       if (navigator.clipboard) {
         try { await navigator.clipboard.writeText(text); return true; } catch {}
       }
+      // Inside a showModal() dialog everything outside it is inert, so the textarea must live in the dialog
+      const host = document.querySelector('dialog[open]') || document.body;
       const ta = document.createElement('textarea');
-      ta.value = text; document.body.appendChild(ta); ta.select();
+      ta.value = text; host.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
       try { return document.execCommand('copy'); } catch { return false; }
-      finally { document.body.removeChild(ta); }
+      finally { ta.remove(); }
     }
 
     async function copyTranscript() {
