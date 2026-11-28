@@ -23,7 +23,7 @@ export interface VideoMetadata {
 }
 
 export async function resolveShortUrl(url: string): Promise<string> {
-  if (!url.includes('b23.tv')) return url;
+  if (!/b23\.tv|bili2233\.cn/i.test(url)) return url;
   try {
     const res = await axios.get(url, {
       maxRedirects: 0,
