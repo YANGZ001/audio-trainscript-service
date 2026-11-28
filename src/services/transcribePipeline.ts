@@ -14,8 +14,13 @@ const SNIPD_AUDIO_CACHE_DIR = '/data/snipd-audio';
 const XIAOYUZHOU_AUDIO_CACHE_DIR = '/data/xiaoyuzhou-audio';
 const CACHE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
+// Share buttons copy "title @author https://..." — pull out the first URL.
+export function extractUrl(text: string): string {
+  return text.match(/https?:\/\/\S+/)?.[0] ?? text;
+}
+
 export function detectSource(url: string): SourceType {
-  if (/bilibili\.com|b23\.tv/i.test(url)) return 'bilibili';
+  if (/bilibili\.com|b23\.tv|bili2233\.cn/i.test(url)) return 'bilibili';
   if (/share\.snipd\.com\/episode\//i.test(url)) return 'snipd';
   if (/xiaoyuzhoufm\.com\/episode\//i.test(url)) return 'xiaoyuzhou';
   if (/youtube\.com|youtu\.be/i.test(url)) return 'youtube';

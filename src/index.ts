@@ -6,7 +6,7 @@ import multer from 'multer';
 import * as os from 'os';
 import * as path from 'path';
 import { cleanupOrphanedGeminiFiles, transcribeAudio } from './services/gemini';
-import { detectSource } from './services/transcribePipeline';
+import { detectSource, extractUrl } from './services/transcribePipeline';
 import { startWorker } from './queue/worker';
 import {
   listTranscriptions,
@@ -61,12 +61,13 @@ app.get('/health', (_req: Request, res: Response) => {
 });
 
 app.post('/api/jobs', (req: Request, res: Response) => {
-  const { url } = req.body as { url?: string };
+  const { url: rawUrl } = req.body as { url?: string };
 
-  if (typeof url !== 'string' || !url) {
+  if (typeof rawUrl !== 'string' || !rawUrl) {
     res.status(400).json({ error: 'Request body must include a url string' });
     return;
   }
+  const url = extractUrl(rawUrl);
 
   let source: 'bilibili' | 'snipd' | 'xiaoyuzhou' | 'youtube';
   try {
@@ -112,12 +113,13 @@ app.delete('/api/jobs/:id', (req: Request, res: Response) => {
 // its progress, translating job state into the legacy event stream so existing
 // consumers (e.g. bilibili-copilot) need no changes.
 app.post('/api/transcribe', async (req: Request, res: Response) => {
-  const { url } = req.body as { url?: string };
+  const { url: rawUrl } = req.body as { url?: string };
 
-  if (typeof url !== 'string' || !url) {
+  if (typeof rawUrl !== 'string' || !rawUrl) {
     res.status(400).json({ error: 'Request body must include a url string' });
     return;
   }
+  const url = extractUrl(rawUrl);
 
   let source: 'bilibili' | 'snipd' | 'xiaoyuzhou' | 'youtube';
   try {
