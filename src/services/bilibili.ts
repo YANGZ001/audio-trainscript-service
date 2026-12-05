@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosResponse } from 'axios';
 import * as fs from 'fs';
 import logger from '../logger';
 
@@ -70,14 +70,18 @@ export async function getVideoMetadata(bvid: string, sessdata: string): Promise<
   return { cid, ownerName: owner.name, title, desc, tname, duration, dynamic };
 }
 
-async function getAudioStreamUrl(bvid: string, cid: number, sessdata: string): Promise<string> {
+async function getAudioStreamUrls(bvid: string, cid: number, sessdata: string): Promise<string[]> {
   // fnval=16 requests DASH format which separates audio/video streams.
   // If this endpoint returns a WBI signing error, switch to /x/player/wbi/playurl
   // and implement WBI signing (https://github.com/SocialSisterYi/bilibili-API-collect).
   const res = await axios.get<{
     code: number;
     message: string;
-    data: { dash: { audio: Array<{ bandwidth: number; baseUrl: string; base_url: string }> } };
+    data: {
+      dash: {
+        audio: Array<{ bandwidth: number; baseUrl: string; base_url: string; backupUrl?: string[] }>;
+      };
+    };
   }>('https://api.bilibili.com/x/player/playurl', {
     params: { bvid, cid, fnval: 16, fnver: 0, fourk: 1 },
     headers: { ...BILIBILI_HEADERS, Cookie: `SESSDATA=${sessdata}` },
@@ -90,7 +94,7 @@ async function getAudioStreamUrl(bvid: string, cid: number, sessdata: string): P
   if (!streams?.length) throw new Error('No audio streams in Bilibili playurl response');
   // Pick highest bandwidth stream
   const best = [...streams].sort((a, b) => b.bandwidth - a.bandwidth)[0];
-  return best.baseUrl ?? best.base_url;
+  return [best.baseUrl ?? best.base_url, ...(best.backupUrl ?? [])];
 }
 
 export async function downloadBilibiliAudio(
@@ -103,17 +107,31 @@ export async function downloadBilibiliAudio(
   const sessdata = process.env.BILIBILI_SESSION_TOKEN;
   if (!sessdata) throw new Error('BILIBILI_SESSION_TOKEN is not set');
   log.debug('fetching audio stream url');
-  const audioUrl = await getAudioStreamUrl(bvid, cid, sessdata);
+  const audioUrls = await getAudioStreamUrls(bvid, cid, sessdata);
   log.debug('audio stream url obtained');
 
-  const response = await axios.get<NodeJS.ReadableStream>(audioUrl, {
-    responseType: 'stream',
-    headers: { ...BILIBILI_HEADERS, Cookie: `SESSDATA=${sessdata}` },
-    // axios timeout covers connection + first byte only; stream duration is unbounded.
-    // Real download timeout is enforced by the 5-min socket idle check below.
-    timeout: 30_000,
-    maxRedirects: 5,
-  });
+  // Since 2026-12 the CDN rejects requests without a Range header (403 on the
+  // akamai mirror, 567 on bilivideo), and the akamai mirror also rejects
+  // open-ended ranges, so send `bytes=0-` and fall back to the backup URLs.
+  let response: AxiosResponse<NodeJS.ReadableStream> | undefined;
+  let lastError: unknown;
+  for (const audioUrl of audioUrls) {
+    try {
+      response = await axios.get<NodeJS.ReadableStream>(audioUrl, {
+        responseType: 'stream',
+        headers: { ...BILIBILI_HEADERS, Cookie: `SESSDATA=${sessdata}`, Range: 'bytes=0-' },
+        // axios timeout covers connection + first byte only; stream duration is unbounded.
+        // Real download timeout is enforced by the 5-min socket idle check below.
+        timeout: 30_000,
+        maxRedirects: 5,
+      });
+      break;
+    } catch (err) {
+      lastError = err;
+      log.warn({ host: new URL(audioUrl).host, err: (err as Error).message }, 'audio url failed, trying next');
+    }
+  }
+  if (!response) throw lastError;
 
   log.info('downloading audio');
   const totalBytes = parseInt(String(response.headers['content-length'] ?? '0'), 10);
